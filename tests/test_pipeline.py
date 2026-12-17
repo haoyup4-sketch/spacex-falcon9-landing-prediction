@@ -1,7 +1,5 @@
 import unittest
 
-import pandas as pd
-
 from src.data_collection import build_landing_dataframe
 from src.preprocessing import clean_launch_data, FEATURES, TARGET
 
@@ -97,12 +95,21 @@ class PipelineTests(unittest.TestCase):
         payload["landings"].append(conflicting)
         with self.assertRaisesRegex(ValueError, "Conflicting.*LandingID 101"):
             build_landing_dataframe(payload)
+
     def test_cleaning_preserves_binary_target_and_model_features(self):
         raw = build_landing_dataframe(self.sample_api_payload())
         clean = clean_launch_data(raw, save=False)
         self.assertTrue(set(clean[TARGET].unique()).issubset({0, 1}))
         self.assertTrue(set(FEATURES).issubset(clean.columns))
         self.assertEqual(len(clean), 2)
+
+    def test_potentially_time_leaking_fields_are_excluded_from_features(self):
+        self.assertNotIn("FlightProven", FEATURES)
+        self.assertNotIn("BoosterSerial", FEATURES)
+        self.assertEqual(
+            FEATURES,
+            ["FlightNumber", "Reused", "LandingLocation", "LandingType"],
+        )
 
     def test_missing_predictor_is_retained_for_pipeline_imputation(self):
         raw = build_landing_dataframe(self.sample_api_payload())
