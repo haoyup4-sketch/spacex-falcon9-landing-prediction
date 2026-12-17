@@ -1,4 +1,4 @@
-"""Feature preparation for Falcon 9 landing classification."""
+"""Feature preparation for Falcon 9 recovery-attempt classification."""
 from pathlib import Path
 import pandas as pd
 
@@ -6,24 +6,31 @@ ROOT = Path(__file__).resolve().parents[1]
 PROCESSED_DIR = ROOT / "data" / "processed"
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 DATA_PATH = PROCESSED_DIR / "falcon9_landings.csv"
-FEATURES = ["FlightNumber","PayloadMass","Orbit","LaunchSite","Flights","GridFins",
-            "Reused","Legs","Block","ReusedCount","Year","Month"]
+
+FEATURES = [
+    "FlightNumber", "Reused", "FlightProven",
+    "BoosterSerial", "LandingLocation", "LandingType",
+]
 TARGET = "LandingSuccess"
-NUMERIC_FEATURES = ["FlightNumber","PayloadMass","Flights","Block","ReusedCount","Year","Month"]
-CATEGORICAL_FEATURES = ["Orbit","LaunchSite"]
-BOOLEAN_FEATURES = ["GridFins","Reused","Legs"]
+NUMERIC_FEATURES = ["FlightNumber"]
+CATEGORICAL_FEATURES = ["BoosterSerial", "LandingLocation", "LandingType"]
+BOOLEAN_FEATURES = ["Reused", "FlightProven"]
+
 
 def clean_launch_data(df: pd.DataFrame) -> pd.DataFrame:
     clean = df.copy().dropna(subset=[TARGET])
-    for col in NUMERIC_FEATURES:
-        clean[col] = pd.to_numeric(clean[col], errors="coerce")
+    clean["FlightNumber"] = pd.to_numeric(clean["FlightNumber"], errors="coerce")
     for col in BOOLEAN_FEATURES:
-        clean[col] = clean[col].map({True:1, False:0, 1:1, 0:0})
+        clean[col] = clean[col].map({True: 1, False: 0, 1: 1, 0: 0})
+    clean[TARGET] = pd.to_numeric(clean[TARGET], errors="coerce")
+    clean = clean.dropna(subset=["FlightNumber", TARGET])
     clean[TARGET] = clean[TARGET].astype(int)
-    clean = clean[clean[TARGET].isin([0,1])]
-    clean = clean.drop_duplicates(subset=["FlightNumber"])
+    clean = clean[clean[TARGET].isin([0, 1])]
+    if "LandingID" in clean.columns:
+        clean = clean.drop_duplicates(subset=["LandingID"])
     clean.to_csv(DATA_PATH, index=False)
-    return clean
+    return clean.reset_index(drop=True)
+
 
 def load_processed_data() -> pd.DataFrame:
     if not DATA_PATH.exists():
