@@ -97,6 +97,13 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(clean), 2)
         self.assertEqual(clean["FlightNumber"].isna().sum(), 1)
 
+    def test_rows_with_missing_landing_ids_are_not_collapsed(self):
+        raw = build_landing_dataframe(self.sample_api_payload())
+        raw.loc[:, "LandingID"] = None
+        clean = clean_launch_data(raw, save=False)
+        self.assertEqual(len(clean), 2)
+        self.assertEqual(clean["LandingID"].isna().sum(), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
