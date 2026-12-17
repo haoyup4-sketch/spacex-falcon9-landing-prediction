@@ -12,8 +12,8 @@ This is an independent educational project inspired by the workflow of the IBM A
 2. **Data wrangling:** retain documented recovery attempts with a known binary outcome; exclude records with no attempt or unknown outcome.
 3. **EDA:** examine recovery outcomes by landing type and booster flight number.
 4. **SQL:** load the prepared data into SQLite and compare observed recovery rates by landing type.
-5. **Machine learning:** compare Logistic Regression, SVM, Decision Tree, and KNN classifiers.
-6. **Evaluation:** report accuracy, precision, recall, F1-score, and confusion matrices on a stratified holdout set.
+5. **Machine learning:** compare Logistic Regression, SVM, Decision Tree, and KNN classifiers against a majority-class baseline.
+6. **Evaluation:** report accuracy, balanced accuracy, precision, recall, specificity, positive-class F1, macro-F1, and confusion matrices on a stratified holdout set.
 
 ## Repository structure
 
@@ -48,7 +48,7 @@ pip install -r requirements.txt
 python -m src.main
 ```
 
-The pipeline downloads paginated landing records from Launch Library 2, prepares the dataset, performs EDA and SQL analysis, and evaluates four classifiers. An internet connection is required for fresh collection.
+The pipeline downloads paginated landing records from Launch Library 2, prepares the dataset, performs EDA and SQL analysis, and evaluates four classifiers plus a majority-class baseline. An internet connection is required for fresh collection.
 
 After the first successful run, the processed CSV is saved to `data/processed/falcon9_landings.csv`. Reuse it without another API request:
 
@@ -78,11 +78,15 @@ The data collector filters Falcon 9 launcher configurations (Falcon 9 v1.0, v1.1
 
 Features include booster flight number, whether the booster had flown before, whether it was flight-proven, planned landing location, and landing type. Booster serial is retained for traceability but excluded from model inputs to reduce the risk of memorizing individual boosters. The target itself and post-outcome aggregate statistics are not used as predictors.
 
+Rows with missing predictor values are retained; missing numeric and categorical values are imputed within the training pipeline. Only records without a valid binary target are excluded. This avoids discarding otherwise usable recovery attempts because a predictor field is absent.
+
 ## Model evaluation
 
-Preprocessing is fitted inside scikit-learn pipelines to reduce data leakage. A stratified 80/20 train/test split is used with a fixed random seed. The project reports accuracy, precision, recall, F1-score, and confusion matrices.
+Preprocessing is fitted inside scikit-learn pipelines to reduce data leakage. A stratified 80/20 train/test split is used with a fixed random seed. The project compares four machine-learning classifiers with a `DummyClassifier` majority-class baseline.
 
-Test accuracy is calculated at runtime and saved in `results/model_metrics.csv`. **No accuracy figure is hard-coded in this README.** Results may vary as the source dataset is updated.
+Accuracy alone can be misleading when successful recoveries greatly outnumber unsuccessful attempts. Therefore, model comparison also reports balanced accuracy, specificity, macro-F1, and a confusion matrix. The best machine-learning model is selected by macro-F1, then balanced accuracy, then positive-class F1 and accuracy; the baseline is a benchmark and is never selected as the deployable model.
+
+All metrics are calculated at runtime and saved in `results/model_metrics.csv`. **No accuracy figure is hard-coded in this README.** Results may vary as the source dataset is updated.
 
 ## Tests
 
@@ -92,7 +96,7 @@ Run the unit tests:
 python -m unittest discover -s tests -v
 ```
 
-The tests validate filtering of Falcon 9 configuration records, exclusion of no-attempt/unknown outcomes, and preprocessing behavior. They do not require a live API request.
+The tests validate Falcon 9 configuration filtering, exclusion of no-attempt/unknown outcomes, binary target preparation, preservation of rows with missing predictors, and isolation of synthetic test data from the saved project dataset. They do not require a live API request.
 
 ## Generated outputs
 
@@ -103,6 +107,7 @@ The tests validate filtering of Falcon 9 configuration records, exclusion of no-
 - `results/confusion_matrix_*.png`
 - `results/model_metrics.csv`
 - `results/test_predictions.csv`
+- `results/best_model_report.txt`
 - `results/best_model.joblib`
 - `data/processed/falcon9_landings.csv`
 
