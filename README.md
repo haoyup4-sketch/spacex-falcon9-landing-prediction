@@ -112,6 +112,47 @@ P-values are evidence about association under the test assumptions; they do not 
 
 A regularized logistic regression estimates the conditional probability of a successful recovery. Numerical predictors are standardized and categorical predictors are one-hot encoded. Coefficients are reported on the log-odds scale; exponentiated coefficients are odds ratios. Because the data contain very few unsuccessful outcomes, coefficient estimates are exploratory and may be sensitive to the sample and regularization.
 
+## Validated analysis snapshot
+
+The following results were produced by a successful cached-data run of the full five-stage pipeline. They describe the 494 documented recovery attempts in the validated snapshot, not all Falcon 9 launches.
+
+### Probability estimate
+
+| Measure | Result |
+|---|---:|
+| Documented recovery attempts | 494 |
+| Successful recoveries | 483 |
+| Unsuccessful recoveries | 11 |
+| Observed success rate | 97.773% |
+| 95% Wilson score interval | 96.057%–98.752% |
+
+### Statistical inference
+
+| Analysis | Result | Interpretation |
+|---|---:|---|
+| Fisher's exact test: reuse status vs. outcome | p = 3.529 × 10⁻⁶ | Evidence of an association in this dataset |
+| Bootstrap difference in success rates (reused minus non-reused) | 0.1662 | Estimated difference in observed proportions |
+| Mann–Whitney U: flight number by outcome | p = 0.0002729 | Evidence of a distributional difference |
+| Spearman rank correlation: flight number and binary outcome | ρ = 0.164 | Weak positive rank association |
+
+The tests do not establish causal effects. In particular, only 11 unsuccessful outcomes were observed, so estimates involving failures are sensitive to a small number of records.
+
+### Logistic regression
+
+The fitted regularized logistic regression reported an odds ratio of **4.489** for `Reused=1` versus `Reused=0`, conditional on the other included predictors. This is an odds ratio, not a probability ratio, and it should be interpreted as an exploratory conditional association rather than a causal effect. The model's other categorical odds ratios are relative to their omitted reference categories; rare categories have especially unstable estimates.
+
+### Supplementary classifier comparison
+
+| Model | Accuracy | Balanced accuracy | Macro-F1 |
+|---|---:|---:|---:|
+| Decision Tree | 0.848 | 0.678 | 0.517 |
+| Majority-class baseline | 0.980 | 0.500 | 0.495 |
+| KNN | 0.980 | 0.500 | 0.495 |
+| Logistic Regression | 0.798 | 0.652 | 0.489 |
+| SVM | 0.768 | 0.637 | 0.474 |
+
+The Decision Tree had the highest Macro-F1, but its improvement over the majority-class baseline was modest (0.022). The baseline's high accuracy is largely a consequence of the imbalanced outcome distribution. These results do not support claiming strong predictive performance.
+
 ## Important limitations
 
 The validated snapshot contains 494 unique recovery attempts but only 11 unsuccessful outcomes. Consequently, statistical power for failure-related comparisons is limited, confidence intervals may be wide, and model metrics can change substantially with only a few predictions.
