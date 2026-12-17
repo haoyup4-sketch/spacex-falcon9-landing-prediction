@@ -1,94 +1,141 @@
-"""Collect SpaceX API data and optionally scrape a supplementary Wikipedia table."""
+"""Collect Falcon 9 first-stage landing records from Launch Library 2."""
 from __future__ import annotations
-import argparse
+
 import json
-from io import StringIO
+import time
 from pathlib import Path
+from urllib.parse import urlparse
+
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
+from io import StringIO
 
-BASE_URL = "https://api.spacexdata.com/v4"
+BASE_URL = "https://ll.thespacedevs.com/2.2.0"
+LANDINGS_URL = f"{BASE_URL}/landings/"
 ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "raw"
 RAW_DIR.mkdir(parents=True, exist_ok=True)
-HEADERS = {"User-Agent": "Falcon9-Landing-Analysis/1.0 (educational project)"}
+HEADERS = {"User-Agent": "Falcon9-Landing-Analysis/1.0 (educational research project)"}
 
-def get_json(path: str):
-    response = requests.get(f"{BASE_URL}/{path.lstrip('/')}", headers=HEADERS, timeout=30)
-    response.raise_for_status()
-    return response.json()
+# Launch Library 2 launcher configuration IDs:
+# 14 = Falcon 9 v1.1, 164 = Falcon 9 Block 5, 169 = Falcon 9 v1.0.
+FALCON_9_CONFIG_IDS = {14, 164, 169}
+
+
+def get_json(url: str, params: dict | None = None) -> dict:
+    """GET JSON with bounded retries for transient server errors and rate limits."""
+    for attempt in range(4):
+        try:
+            response = requests.get(url, params=params, headers=HEADERS, timeout=45)
+            if response.status_code == 429:
+                retry_after = int(response.headers.get("Retry-After", "60"))
+                if retry_after > 120:
+                    raise RuntimeError(
+                        f"Launch Library 2 rate limit reached. Retry after about "
+                        f"{retry_after} seconds, then run the command again."
+                    )
+                print(f"Rate limited; waiting {retry_after} seconds before retrying...")
+                time.sleep(retry_after)
+                continue
+            if response.status_code in {500, 502, 503, 504, 522, 524} and attempt < 3:
+                wait = 2 ** attempt
+                print(f"Temporary API error ({response.status_code}); retrying in {wait}s...")
+                time.sleep(wait)
+                continue
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException:
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
+    raise RuntimeError("Unable to retrieve JSON after repeated attempts.")
+
 
 def fetch_api_data() -> dict:
-    endpoints = {
-        "launches": "launches/past",
-        "rockets": "rockets",
-        "launchpads": "launchpads",
-        "payloads": "payloads",
-        "cores": "cores",
+    """Fetch all Falcon 9 landing records, following API pagination links."""
+    params = {
+        "launcher_config__ids": ",".join(str(x) for x in sorted(FALCON_9_CONFIG_IDS)),
+        "limit": 100,
+        "mode": "detailed",
+        "format": "json",
     }
-    data = {}
-    for name, endpoint in endpoints.items():
-        print(f"Downloading {name}...")
-        data[name] = get_json(endpoint)
-        with (RAW_DIR / f"{name}.json").open("w", encoding="utf-8") as f:
-            json.dump(data[name], f, ensure_ascii=False, indent=2)
-    return data
+    url = LANDINGS_URL
+    landings = []
+    visited = set()
+    page = 0
 
-def _lookup(items):
-    return {item.get("id"): item for item in items if item.get("id")}
+    while url:
+        if url in visited:
+            raise RuntimeError("API pagination returned a repeated URL; stopping safely.")
+        visited.add(url)
+        page += 1
+        if page > 30:
+            raise RuntimeError("Stopped after 30 API pages to avoid an unbounded download.")
+        print(f"Downloading Falcon 9 landing records (page {page})...")
+        payload = get_json(url, params=params if page == 1 else None)
+        results = payload.get("results")
+        if not isinstance(results, list):
+            raise ValueError("Unexpected Launch Library 2 response: 'results' is not a list.")
+        landings.extend(results)
+        url = payload.get("next")
+        params = None
 
-def build_launch_dataframe(data: dict) -> pd.DataFrame:
-    rockets = _lookup(data["rockets"])
-    pads = _lookup(data["launchpads"])
-    payloads = _lookup(data["payloads"])
-    core_records = _lookup(data.get("cores", []))
+    if not landings:
+        raise ValueError("Launch Library 2 returned no landing records for the Falcon 9 configurations.")
+
+    output = RAW_DIR / "falcon9_landings_api.json"
+    with output.open("w", encoding="utf-8") as file:
+        json.dump(landings, file, ensure_ascii=False, indent=2)
+    print(f"Saved {len(landings)} raw landing records to {output}")
+    return {"landings": landings}
+
+
+def build_landing_dataframe(data: dict) -> pd.DataFrame:
+    """Create one row per documented Falcon 9 recovery attempt with a known outcome."""
     rows = []
-    for launch in data["launches"]:
-        rocket = rockets.get(launch.get("rocket"), {})
-        if rocket.get("name") != "Falcon 9":
+    for landing in data.get("landings", []):
+        firststage = landing.get("firststage") or {}
+        launcher = firststage.get("launcher") or {}
+        config = launcher.get("launcher_config") or {}
+
+        config_id = config.get("id")
+        if config_id is not None and config_id not in FALCON_9_CONFIG_IDS:
             continue
-        cores = launch.get("cores") or []
-        if not cores:
+        # The endpoint is already filtered to Falcon 9 configurations. This fallback
+        # also supports API responses that omit nested configuration details.
+        if config_id is None and not launcher.get("serial_number"):
             continue
-        core = cores[0]
-        outcome = core.get("landing_success")
-        if outcome is None:
+
+        # Restrict the target to actual recovery attempts with a recorded binary outcome.
+        # No-attempt/expended records have success=null and are not mislabeled.
+        if landing.get("attempt") is not True or not isinstance(landing.get("success"), bool):
             continue
-        core_detail = core_records.get(core.get("core"), {})
-        payload_rows = [payloads.get(pid, {}) for pid in (launch.get("payloads") or [])]
-        masses = [p.get("payload_mass_kg") for p in payload_rows]
-        masses = [float(m) for m in masses if m is not None]
-        pad = pads.get(launch.get("launchpad"), {})
-        date = pd.to_datetime(launch.get("date_utc"), errors="coerce", utc=True)
-        flight_count = core.get("flight")
+
+        landing_type = landing.get("landing_type") or {}
+        location = landing.get("landing_location") or {}
         rows.append({
-            "FlightNumber": launch.get("flight_number"),
-            "Date": launch.get("date_utc"),
-            "Year": date.year if pd.notna(date) else None,
-            "Month": date.month if pd.notna(date) else None,
-            "BoosterVersion": rocket.get("name"),
-            "PayloadMass": sum(masses) if masses else None,
-            "Orbit": next((p.get("orbit") for p in payload_rows if p.get("orbit")), None),
-            "LaunchSite": pad.get("name"),
-            "Latitude": pad.get("latitude"),
-            "Longitude": pad.get("longitude"),
-            "Flights": flight_count,
-            "GridFins": core.get("gridfins"),
-            "Reused": core.get("reused"),
-            "Legs": core.get("legs"),
-            "Block": core_detail.get("block"),
-            "ReusedCount": core_detail.get("reuse_count", max((flight_count or 1) - 1, 0)),
-            "LandingSuccess": int(bool(outcome)),
-            "LandingType": core.get("landing_type"),
-            "MissionName": launch.get("name"),
+            "LandingID": landing.get("id"),
+            "FlightNumber": firststage.get("launcher_flight_number"),
+            "Reused": firststage.get("reused"),
+            "FlightProven": launcher.get("flight_proven"),
+            "BoosterSerial": launcher.get("serial_number"),
+            "LandingLocation": location.get("name"),
+            "LandingType": landing_type.get("name"),
+            "LandingSuccess": int(landing["success"]),
         })
+
     df = pd.DataFrame(rows)
     if df.empty:
-        raise ValueError("No Falcon 9 launches with known first-core landing outcomes were returned.")
-    return df.sort_values("FlightNumber").reset_index(drop=True)
+        raise ValueError(
+            "No Falcon 9 recovery attempts with known outcomes were returned. "
+            "Check the API response or its configuration filters."
+        )
+    return df.sort_values(["LandingID"]).reset_index(drop=True)
+
 
 def scrape_wikipedia_table() -> pd.DataFrame:
+    """Optional supplementary scrape; not mixed into the supervised dataset."""
     url = "https://en.wikipedia.org/wiki/List_of_Falcon_9_and_Falcon_Heavy_launches"
     response = requests.get(url, headers=HEADERS, timeout=30)
     response.raise_for_status()
@@ -101,7 +148,10 @@ def scrape_wikipedia_table() -> pd.DataFrame:
         raise ValueError("Could not parse the launch-history table.")
     return frames[0]
 
+
 def main():
+    import argparse
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--scrape", action="store_true", help="Scrape a supplementary Wikipedia table.")
     args = parser.parse_args()
@@ -110,6 +160,7 @@ def main():
         path = RAW_DIR / "wikipedia_launch_history.csv"
         df.to_csv(path, index=False)
         print(f"Saved supplementary scrape: {path}")
+
 
 if __name__ == "__main__":
     main()
