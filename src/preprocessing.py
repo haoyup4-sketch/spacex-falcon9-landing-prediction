@@ -7,13 +7,12 @@ PROCESSED_DIR = ROOT / "data" / "processed"
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 DATA_PATH = PROCESSED_DIR / "falcon9_landings.csv"
 
-FEATURES = [
-    "FlightNumber", "Reused", "FlightProven",
-    "BoosterSerial", "LandingLocation", "LandingType",
-]
+# BoosterSerial is retained for traceability, but excluded from FEATURES to
+# avoid memorizing individual boosters and overstating generalization.
+FEATURES = ["FlightNumber", "Reused", "FlightProven", "LandingLocation", "LandingType"]
 TARGET = "LandingSuccess"
 NUMERIC_FEATURES = ["FlightNumber"]
-CATEGORICAL_FEATURES = ["BoosterSerial", "LandingLocation", "LandingType"]
+CATEGORICAL_FEATURES = ["LandingLocation", "LandingType"]
 BOOLEAN_FEATURES = ["Reused", "FlightProven"]
 
 
