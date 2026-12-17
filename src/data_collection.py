@@ -20,8 +20,13 @@ def get_json(path: str):
     return response.json()
 
 def fetch_api_data() -> dict:
-    endpoints = {"launches":"launches/past", "rockets":"rockets",
-                 "launchpads":"launchpads", "payloads":"payloads"}
+    endpoints = {
+        "launches": "launches/past",
+        "rockets": "rockets",
+        "launchpads": "launchpads",
+        "payloads": "payloads",
+        "cores": "cores",
+    }
     data = {}
     for name, endpoint in endpoints.items():
         print(f"Downloading {name}...")
@@ -34,7 +39,10 @@ def _lookup(items):
     return {item.get("id"): item for item in items if item.get("id")}
 
 def build_launch_dataframe(data: dict) -> pd.DataFrame:
-    rockets, pads, payloads = map(_lookup, (data["rockets"], data["launchpads"], data["payloads"]))
+    rockets = _lookup(data["rockets"])
+    pads = _lookup(data["launchpads"])
+    payloads = _lookup(data["payloads"])
+    core_records = _lookup(data.get("cores", []))
     rows = []
     for launch in data["launches"]:
         rocket = rockets.get(launch.get("rocket"), {})
@@ -47,11 +55,13 @@ def build_launch_dataframe(data: dict) -> pd.DataFrame:
         outcome = core.get("landing_success")
         if outcome is None:
             continue
+        core_detail = core_records.get(core.get("core"), {})
         payload_rows = [payloads.get(pid, {}) for pid in (launch.get("payloads") or [])]
         masses = [p.get("payload_mass_kg") for p in payload_rows]
         masses = [float(m) for m in masses if m is not None]
         pad = pads.get(launch.get("launchpad"), {})
         date = pd.to_datetime(launch.get("date_utc"), errors="coerce", utc=True)
+        flight_count = core.get("flight")
         rows.append({
             "FlightNumber": launch.get("flight_number"),
             "Date": launch.get("date_utc"),
@@ -63,12 +73,12 @@ def build_launch_dataframe(data: dict) -> pd.DataFrame:
             "LaunchSite": pad.get("name"),
             "Latitude": pad.get("latitude"),
             "Longitude": pad.get("longitude"),
-            "Flights": core.get("flight"),
+            "Flights": flight_count,
             "GridFins": core.get("gridfins"),
             "Reused": core.get("reused"),
             "Legs": core.get("legs"),
-            "Block": None,
-            "ReusedCount": max((core.get("flight") or 1) - 1, 0),
+            "Block": core_detail.get("block"),
+            "ReusedCount": core_detail.get("reuse_count", max((flight_count or 1) - 1, 0)),
             "LandingSuccess": int(bool(outcome)),
             "LandingType": core.get("landing_type"),
             "MissionName": launch.get("name"),
