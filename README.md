@@ -50,7 +50,13 @@ python -m src.main
 
 The pipeline downloads paginated landing records from Launch Library 2, prepares the dataset, performs EDA and SQL analysis, and evaluates four classifiers plus a majority-class baseline. An internet connection is required for fresh collection.
 
-After the first successful run, the processed CSV is saved to `data/processed/falcon9_landings.csv`. Reuse it without another API request:
+The raw API response is saved to `data/raw/falcon9_landings_api.json`. You can rebuild the processed dataset and rerun the analysis from that cached response without making another API request:
+
+```bash
+python -m src.main --use-cached-raw
+```
+
+After the first successful run, the processed CSV is saved to `data/processed/falcon9_landings.csv`. Reuse it without another API request or rebuilding:
 
 ```bash
 python -m src.main --skip-collection
