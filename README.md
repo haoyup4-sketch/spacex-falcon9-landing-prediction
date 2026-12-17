@@ -76,7 +76,7 @@ The data collector filters Falcon 9 launcher configurations (Falcon 9 v1.0, v1.1
 
 **Scope clarification:** this dataset models the outcome of a documented recovery attempt. It does not classify every Falcon 9 launch as a recovery success/failure, because launches with no attempted recovery and unknown outcomes are excluded.
 
-Features include booster flight number, whether the booster had flown before, whether it was flight-proven, booster serial, planned landing location, and landing type. The target itself and post-outcome aggregate statistics are not used as predictors.
+Features include booster flight number, whether the booster had flown before, whether it was flight-proven, planned landing location, and landing type. Booster serial is retained for traceability but excluded from model inputs to reduce the risk of memorizing individual boosters. The target itself and post-outcome aggregate statistics are not used as predictors.
 
 ## Model evaluation
 
