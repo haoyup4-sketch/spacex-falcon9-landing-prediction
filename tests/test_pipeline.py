@@ -1,66 +1,94 @@
 import unittest
+
 import pandas as pd
 
-from src.data_collection import build_launch_dataframe
+from src.data_collection import build_landing_dataframe
 from src.preprocessing import clean_launch_data, FEATURES, TARGET
+
 
 class PipelineTests(unittest.TestCase):
     def sample_api_payload(self):
         return {
-            "launches": [
+            "landings": [
                 {
-                    "id": "launch-1", "flight_number": 10,
-                    "date_utc": "2020-01-01T00:00:00.000Z",
-                    "rocket": "rocket-1", "launchpad": "pad-1",
-                    "payloads": ["payload-1"], "name": "Test mission",
-                    "cores": [{
-                        "core": "core-1", "flight": 2, "gridfins": True,
-                        "reused": True, "legs": True, "landing_success": True,
-                        "landing_type": "ASDS"
-                    }]
+                    "id": 101,
+                    "attempt": True,
+                    "success": True,
+                    "landing_type": {"name": "ASDS"},
+                    "landing_location": {"name": "Autonomous Spaceport Drone Ship"},
+                    "firststage": {
+                        "reused": False,
+                        "launcher_flight_number": 2,
+                        "launcher": {
+                            "serial_number": "B1051",
+                            "flight_proven": True,
+                            "launcher_config": {"id": 164, "name": "Falcon 9"},
+                        },
+                    },
                 },
                 {
-                    "id": "launch-2", "flight_number": 11,
-                    "date_utc": "2020-02-01T00:00:00.000Z",
-                    "rocket": "rocket-1", "launchpad": "pad-1",
-                    "payloads": ["payload-1"], "name": "Unknown outcome",
-                    "cores": [{"core": "core-1", "flight": 3, "landing_success": None}]
+                    "id": 102,
+                    "attempt": True,
+                    "success": False,
+                    "landing_type": {"name": "RTLS"},
+                    "landing_location": {"name": "Landing Zone 1"},
+                    "firststage": {
+                        "reused": True,
+                        "launcher_flight_number": 5,
+                        "launcher": {
+                            "serial_number": "B1048",
+                            "flight_proven": True,
+                            "launcher_config": {"id": 14, "name": "Falcon 9"},
+                        },
+                    },
                 },
                 {
-                    "id": "launch-3", "flight_number": 12,
-                    "date_utc": "2020-03-01T00:00:00.000Z",
-                    "rocket": "rocket-2", "launchpad": "pad-1",
-                    "payloads": [], "name": "Other rocket",
-                    "cores": [{"core": "core-2", "flight": 1, "landing_success": False}]
-                }
-            ],
-            "rockets": [
-                {"id": "rocket-1", "name": "Falcon 9"},
-                {"id": "rocket-2", "name": "Falcon Heavy"}
-            ],
-            "launchpads": [
-                {"id": "pad-1", "name": "Test Launch Site", "latitude": 1.0, "longitude": 2.0}
-            ],
-            "payloads": [
-                {"id": "payload-1", "payload_mass_kg": 500, "orbit": "LEO"}
-            ],
-            "cores": [
-                {"id": "core-1", "block": 5, "reuse_count": 2}
+                    "id": 103,
+                    "attempt": False,
+                    "success": None,
+                    "landing_type": {"name": "Expended"},
+                    "landing_location": {"name": "Atlantic Ocean"},
+                    "firststage": {
+                        "reused": False,
+                        "launcher_flight_number": 1,
+                        "launcher": {
+                            "serial_number": "B0003",
+                            "flight_proven": True,
+                            "launcher_config": {"id": 169, "name": "Falcon 9"},
+                        },
+                    },
+                },
+                {
+                    "id": 104,
+                    "attempt": True,
+                    "success": True,
+                    "landing_type": {"name": "ASDS"},
+                    "landing_location": {"name": "Drone Ship"},
+                    "firststage": {
+                        "reused": False,
+                        "launcher_flight_number": 1,
+                        "launcher": {
+                            "serial_number": "B1052",
+                            "flight_proven": True,
+                            "launcher_config": {"id": 161, "name": "Falcon Heavy"},
+                        },
+                    },
+                },
             ]
         }
 
-    def test_builder_filters_unknown_outcomes_and_non_falcon9(self):
-        df = build_launch_dataframe(self.sample_api_payload())
-        self.assertEqual(len(df), 1)
-        self.assertEqual(int(df.iloc[0]["LandingSuccess"]), 1)
-        self.assertEqual(df.iloc[0]["PayloadMass"], 500)
-        self.assertEqual(df.iloc[0]["Block"], 5)
+    def test_builder_keeps_only_known_falcon9_recovery_attempts(self):
+        df = build_landing_dataframe(self.sample_api_payload())
+        self.assertEqual(len(df), 2)
+        self.assertEqual(df["LandingSuccess"].tolist(), [1, 0])
+        self.assertEqual(df.iloc[0]["BoosterSerial"], "B1051")
 
     def test_cleaning_preserves_binary_target_and_model_features(self):
-        raw = build_launch_dataframe(self.sample_api_payload())
+        raw = build_landing_dataframe(self.sample_api_payload())
         clean = clean_launch_data(raw)
         self.assertTrue(set(clean[TARGET].unique()).issubset({0, 1}))
         self.assertTrue(set(FEATURES).issubset(clean.columns))
+
 
 if __name__ == "__main__":
     unittest.main()
