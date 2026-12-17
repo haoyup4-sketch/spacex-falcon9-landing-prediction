@@ -1,5 +1,6 @@
 """Probability, statistical inference, and interpretable mathematical modeling."""
 from pathlib import Path
+import inspect
 
 import matplotlib
 matplotlib.use("Agg")
@@ -87,9 +88,17 @@ def _fit_logistic_model(df: pd.DataFrame) -> pd.DataFrame:
         ("boolean", boolean, BOOLEAN_FEATURES),
     ], remainder="drop")
 
+    # scikit-learn 1.10 deprecates C in favor of alpha=1/C.
+    # Keep compatibility with older supported versions.
+    logistic_parameters = inspect.signature(LogisticRegression).parameters
+    if "alpha" in logistic_parameters:
+        logistic_model = LogisticRegression(alpha=1.0, max_iter=5000)
+    else:
+        logistic_model = LogisticRegression(C=1.0, max_iter=5000)
+
     pipeline = Pipeline([
         ("preprocessor", preprocessor),
-        ("logistic", LogisticRegression(C=1.0, max_iter=5000)),
+        ("logistic", logistic_model),
     ])
     pipeline.fit(x, y)
 
@@ -100,8 +109,14 @@ def _fit_logistic_model(df: pd.DataFrame) -> pd.DataFrame:
         "Coefficient": coefficients,
         "OddsRatio": np.exp(np.clip(coefficients, -20, 20)),
     })
-    output["InterpretationNote"] = (
-        "Conditional association in this fitted model; not a causal effect."
+    output["InterpretationNote"] = output["Feature"].map(
+        lambda name: (
+            "Odds ratio per one-standard-deviation increase; numeric predictor standardized."
+            if name == "numeric__FlightNumber"
+            else "Odds ratio for Reused=1 versus Reused=0, conditional on other predictors."
+            if name == "boolean__Reused"
+            else "Odds ratio versus the omitted reference category; conditional association, not causation."
+        )
     )
     output.to_csv(RESULTS / "logistic_regression_coefficients.csv", index=False)
     return output.sort_values("Coefficient", key=lambda s: s.abs(), ascending=False)
