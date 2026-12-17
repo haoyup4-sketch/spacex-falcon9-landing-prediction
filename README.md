@@ -1,141 +1,159 @@
-# SpaceX Falcon 9 First-Stage Recovery Prediction
+# Mathematical and Statistical Analysis of SpaceX Falcon 9 Recovery Outcomes
 
-An end-to-end data science project exploring whether booster and planned recovery characteristics help predict the outcome of a Falcon 9 first-stage recovery attempt.
+A quantitative study of documented Falcon 9 first-stage recovery attempts, using probability theory, statistical inference, logistic regression, and supplementary machine-learning comparisons.
 
-**Research question:** Among documented Falcon 9 first-stage recovery attempts, can pre-recovery characteristics help predict whether the booster recovery succeeds?
+**Primary research question:** What measurable relationships exist between booster/recovery characteristics and the observed probability of a successful first-stage recovery attempt?
 
-This is an independent educational project inspired by the workflow of the IBM Applied Data Science Capstone. It is not affiliated with SpaceX, IBM, or The Space Devs.
+This is an independent educational project. It is not affiliated with SpaceX, The Space Devs, or IBM.
+
+## Mathematical focus
+
+The project is organized around four connected mathematical ideas:
+
+1. **Probability and estimation:** estimate the overall and conditional recovery success probabilities. Report Wilson score confidence intervals rather than presenting sample proportions as exact population probabilities.
+2. **Statistical inference:** use Fisher's exact test for the association between booster reuse status and recovery outcome, and a Mann-Whitney U test to compare booster flight numbers across outcomes. A bootstrap interval estimates the difference in observed success rates between reused and non-reused boosters.
+3. **Mathematical modeling:** fit a regularized logistic regression model,
+   \\(P(Y=1\\mid X)=\\frac{1}{1+e^{-\\left(\\beta_0+\\beta^T X\\right)}}\\),
+   and report coefficients on the log-odds scale and their exponentiated odds ratios. Coefficients describe conditional associations, not causal effects.
+4. **Model evaluation:** compare several classifiers with a majority-class baseline as a secondary exercise. Because unsuccessful recoveries are rare, accuracy is not treated as the main measure of model quality.
 
 ## Workflow
 
-1. **Data collection:** retrieve Falcon 9 first-stage landing/recovery records from The Space Devs' Launch Library 2 API.
-2. **Data wrangling:** remove exact duplicate landing records by `LandingID`; retain documented recovery attempts with a known binary outcome and exclude records with no attempt or unknown outcome.
-3. **EDA:** examine recovery outcomes by landing type and booster flight number.
-4. **SQL:** load the prepared data into SQLite and compare observed recovery rates by landing type.
-5. **Machine learning:** compare Logistic Regression, SVM, Decision Tree, and KNN classifiers against a majority-class baseline.
-6. **Evaluation:** report accuracy, balanced accuracy, precision, recall, specificity, positive-class F1, macro-F1, and confusion matrices on a stratified holdout set.
+1. Collect paginated landing/recovery records from The Space Devs' Launch Library 2 API.
+2. Deduplicate exact records by landing ID and retain only documented recovery attempts with known binary outcomes.
+3. Prepare numerical, categorical, and binary predictors while retaining missing predictor values for pipeline imputation.
+4. Perform exploratory visualization and SQLite group summaries.
+5. Estimate success probabilities and Wilson confidence intervals.
+6. Conduct statistical tests and bootstrap uncertainty analysis.
+7. Fit and interpret a logistic regression model.
+8. Compare supplementary classifiers and export evaluation metrics.
 
 ## Repository structure
 
-```text
+\`\`\`text
 spacex-falcon9-landing-prediction/
 ├── data/raw/                 # Downloaded Launch Library 2 JSON
-├── data/processed/           # Model-ready dataset
-├── results/                  # Generated charts, metrics, predictions, model
-├── notebooks/                # Space for exploratory notebooks
+├── data/processed/           # Prepared analysis dataset
+├── results/                  # Generated tables, charts, and model artifacts
 ├── src/
 │   ├── data_collection.py
 │   ├── preprocessing.py
 │   ├── analysis.py
+│   ├── statistical_analysis.py
 │   ├── modeling.py
 │   └── main.py
 ├── tests/
 ├── requirements.txt
 └── README.md
-```
+\`\`\`
 
 ## Quick start
 
 Python 3.10+ is recommended.
 
-```bash
+\`\`\`bash
 git clone https://github.com/haoyup4-sketch/spacex-falcon9-landing-prediction.git
 cd spacex-falcon9-landing-prediction
 python -m venv .venv
 source .venv/bin/activate        # macOS / Linux
-# .venv\\Scripts\\activate       # Windows
 pip install -r requirements.txt
 python -m src.main
-```
+\`\`\`
 
-The pipeline downloads paginated landing records from Launch Library 2, prepares the dataset, performs EDA and SQL analysis, and evaluates four classifiers plus a majority-class baseline. An internet connection is required for fresh collection.
+The first run downloads the source records. To rebuild the dataset and rerun all analyses from the saved raw API response without another network request:
 
-The raw API response is saved to `data/raw/falcon9_landings_api.json`. You can rebuild the processed dataset and rerun the analysis from that cached response without making another API request:
-
-```bash
+\`\`\`bash
 python -m src.main --use-cached-raw
-```
+\`\`\`
 
-After the first successful run, the processed CSV is saved to `data/processed/falcon9_landings.csv`. Reuse it without another API request or rebuilding:
+To reuse the processed CSV:
 
-```bash
+\`\`\`bash
 python -m src.main --skip-collection
-```
-
-Optional supplementary web scraping:
-
-```bash
-python -m src.data_collection --scrape
-```
-
-The Wikipedia scrape is saved separately and is not silently mixed into the supervised dataset.
+\`\`\`
 
 ## Data source and target definition
 
 Primary source: [The Space Devs — Launch Library 2](https://thespacedevs.com/llapi), using the [landing records endpoint](https://ll.thespacedevs.com/2.2.0/landings/?format=api).
 
-The data collector filters Falcon 9 launcher configurations (Falcon 9 v1.0, v1.1, and Block 5) and uses the landing record's `attempt` and `success` fields.
+The collector filters Falcon 9 launcher configurations (IDs 14, 164, and 169) and uses each landing record's \`attempt\` and \`success\` fields.
 
-- `LandingSuccess = 1`: the documented first-stage recovery attempt is recorded as successful.
-- `LandingSuccess = 0`: the documented recovery attempt is recorded as unsuccessful.
-- Records with no recovery attempt or an unknown outcome are excluded.
+- \`LandingSuccess = 1\`: the documented first-stage recovery attempt is recorded as successful.
+- \`LandingSuccess = 0\`: the documented recovery attempt is recorded as unsuccessful.
+- Records without an actual recovery attempt or with an unknown outcome are excluded.
 
-**Scope clarification:** this dataset models the outcome of a documented recovery attempt. It does not classify every Falcon 9 launch as a recovery success/failure, because launches with no attempted recovery and unknown outcomes are excluded.
+This project analyzes documented recovery attempts, not every Falcon 9 launch.
 
-Model predictors are booster flight number, whether the booster had flown before, planned landing location, and landing type. `BoosterSerial` and `FlightProven` are retained for traceability but excluded from model inputs. `FlightProven` is a launcher-level status and the source record does not establish that it represents the state at the historical recovery event; using it could introduce future-information leakage. Booster serial is excluded to reduce the risk of memorizing individual vehicles. The target itself and post-outcome aggregate statistics are not used as predictors.
+### Predictors
 
-Rows with missing predictor values are retained; missing numeric and categorical values are imputed within the training pipeline. Only records without a valid binary target are excluded. Duplicate removal is performed by `LandingID` only when the complete source JSON records are identical. If the same ID has conflicting source records, collection stops with an error rather than silently choosing one. Records with missing IDs are retained because they cannot be safely matched.
+The model uses booster flight number, whether the booster had flown before, planned landing location, and landing type. \`BoosterSerial\` and \`FlightProven\` are retained for traceability but excluded from model inputs. \`FlightProven\` is a launcher-level status and may reflect later booster history, creating potential future-information leakage. Booster serial is excluded to reduce vehicle memorization.
 
-### Dataset audit (cached source snapshot)
+Missing predictor values are imputed inside model pipelines. Records are not discarded solely because a predictor is missing.
 
-The cached Launch Library 2 snapshot used during project validation contained 673 raw records and 533 unique non-null landing IDs. The full-JSON audit found 136 repeated IDs (140 extra records) and no conflicting versions. After filtering to documented Falcon 9 recovery attempts with known outcomes, 616 rows remained before deduplication; these represented 494 unique landing IDs (122 repeated rows removed). Therefore, the validated modeling dataset contains 494 unique recovery attempts, not 616 independent observations. These counts describe the cached snapshot and may change when the source API is refreshed.
+### Dataset audit
 
-## Model evaluation
+The cached Launch Library 2 snapshot used during project validation contained 673 raw records and 533 unique non-null landing IDs. The full-JSON audit found 136 repeated IDs (140 extra records) and no conflicting versions. After filtering to documented Falcon 9 recovery attempts with known outcomes, 616 rows remained before deduplication; these represented 494 unique landing IDs. Therefore, the validated modeling dataset contains 494 unique recovery attempts, not 616 independent observations. These counts describe that cached snapshot and may change when the API is refreshed.
 
-Preprocessing is fitted inside scikit-learn pipelines to reduce data leakage. A stratified 80/20 train/test split is used with a fixed random seed. The project compares four machine-learning classifiers with a `DummyClassifier` majority-class baseline.
+## Statistical methods
 
-Accuracy alone can be misleading when successful recoveries greatly outnumber unsuccessful attempts. Therefore, model comparison also reports balanced accuracy, specificity, macro-F1, and a confusion matrix. The best machine-learning model is selected by macro-F1, then balanced accuracy, then positive-class F1 and accuracy; the baseline is a benchmark and is never selected as the best machine-learning model.
+### Binomial probability estimation
 
-**Why there is no chronological holdout:** the landing records inspected for this snapshot do not contain the date of the specific recovery event. The launcher-level `last_launch_date` is not a valid substitute because it may refer to a later flight. The available `launcher_flight_number` is booster-specific, not a global launch sequence. A chronological evaluation is therefore omitted rather than constructed from an unreliable proxy. The current random holdout measures interpolation within the observed dataset, not performance on future launches.
+For \\(x\\) successful outcomes among \\(n\\) documented attempts, the sample success rate is \\(\\hat p=x/n\\). A 95% Wilson score interval is calculated for the overall rate and each reported subgroup. This interval is preferable to a simple normal approximation when proportions are close to zero or one.
 
-With only 11 unsuccessful cases, minority-class metrics are highly sensitive to a small number of predictions. Treat the models as exploratory comparisons, not operationally reliable predictors.
+### Hypothesis testing
 
-All metrics are calculated at runtime and saved in `results/model_metrics.csv`. **No accuracy figure is hard-coded in this README.** Results may vary as the source dataset is updated.
+- **Fisher's exact test:** tests the association between booster reuse status and recovery outcome using a 2×2 contingency table. The test is used instead of relying on a large-sample chi-square approximation for a sparse outcome.
+- **Mann-Whitney U test:** compares the distribution of booster flight numbers between successful and unsuccessful attempts without assuming normally distributed values.
+- **Bootstrap interval:** resamples observations within reused and non-reused groups to estimate a percentile interval for the difference in their observed success rates.
 
-## Tests
+P-values are evidence about association under the test assumptions; they do not establish causation. Small subgroup counts are flagged in the exported table and should not support strong conclusions.
 
-Run the unit tests:
+### Logistic regression
 
-```bash
-python -m unittest discover -s tests -v
-```
+A regularized logistic regression estimates the conditional probability of a successful recovery. Numerical predictors are standardized and categorical predictors are one-hot encoded. Coefficients are reported on the log-odds scale; exponentiated coefficients are odds ratios. Because the data contain very few unsuccessful outcomes, coefficient estimates are exploratory and may be sensitive to the sample and regularization.
 
-The tests validate Falcon 9 configuration filtering, exclusion of no-attempt/unknown outcomes, binary target preparation, preservation of rows with missing predictors and missing landing IDs, duplicate handling, and leakage-conscious model feature definitions. They do not require a live API request.
+## Important limitations
+
+The validated snapshot contains 494 unique recovery attempts but only 11 unsuccessful outcomes. Consequently, statistical power for failure-related comparisons is limited, confidence intervals may be wide, and model metrics can change substantially with only a few predictions.
+
+The landing records inspected for this snapshot do not provide a reliable date for each specific recovery event. The launcher-level \`last_launch_date\` may refer to a later flight, while \`launcher_flight_number\` is booster-specific rather than a global chronological index. A chronological holdout is therefore not constructed from these fields. The random holdout in the supplementary classifier comparison measures interpolation within the observed data, not performance on future launches.
+
+Observed group differences should not be interpreted as causal effects. Landing type and landing location are also related operational choices, so their separate coefficients do not necessarily represent independent causal influences.
 
 ## Generated outputs
 
-- `results/landing_outcomes.png`
-- `results/success_rate_by_landing_type.png`
-- `results/booster_flight_number_distribution.png`
-- `results/model_comparison.png`
-- `results/confusion_matrix_*.png`
-- `results/model_metrics.csv`
-- `results/test_predictions.csv`
-- `results/best_model_report.txt`
-- `results/best_model.joblib`
-- `data/processed/falcon9_landings.csv`
+The pipeline writes the following analysis artifacts to \`results/\`:
 
-Generated data and model artifacts are excluded from Git by default; reproduce them by running the pipeline.
+- \`overall_success_rate.csv\` — overall estimate and Wilson interval.
+- \`success_rate_by_group_with_ci.csv\` — conditional rates and intervals for reuse status, landing type, and location.
+- \`statistical_tests.csv\` — Fisher and Mann-Whitney test results, with bootstrap effect interval where applicable.
+- \`logistic_regression_coefficients.csv\` — logistic coefficients and odds ratios.
+- \`success_rate_confidence_intervals.png\` — uncertainty visualization for selected groups.
+- \`logistic_regression_coefficients.png\` — coefficient visualization.
+- \`model_metrics.csv\`, \`confusion_matrix_*.png\`, \`test_predictions.csv\` — supplementary classifier evaluation.
+- Existing EDA charts and SQL summary.
+
+All values are calculated from the current dataset at runtime; no model result is hard-coded into this README.
+
+## Tests
+
+Run:
+
+\`\`\`bash
+python -m unittest discover -s tests -v
+\`\`\`
+
+Tests cover data filtering, duplicate handling, target preparation, leakage-conscious features, and core statistical calculations.
 
 ## Technologies
 
-Python · Requests · BeautifulSoup · Pandas · NumPy · SQLite · Matplotlib · Seaborn · Scikit-learn · Joblib
+Python · Pandas · NumPy · SciPy · SQLite · Matplotlib · Seaborn · Scikit-learn · Joblib
 
 ## References
 
 - [The Space Devs — Launch Library 2](https://thespacedevs.com/llapi)
-- [Launch Library 2 landing API documentation](https://ll.thespacedevs.com/2.2.0/landings/?format=api)
-- [IBM Applied Data Science Capstone](https://www.coursera.org/learn/applied-data-science-capstone)
+- [Launch Library 2 landing API](https://ll.thespacedevs.com/2.2.0/landings/?format=api)
+- [SciPy statistical functions](https://docs.scipy.org/doc/scipy/reference/stats.html)
 - [scikit-learn documentation](https://scikit-learn.org/stable/)
 
 ## License
