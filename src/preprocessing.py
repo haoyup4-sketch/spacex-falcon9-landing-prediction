@@ -8,8 +8,7 @@ PROCESSED_DIR = ROOT / "data" / "processed"
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 DATA_PATH = PROCESSED_DIR / "falcon9_landings.csv"
 
-# BoosterSerial is retained for traceability, but excluded from FEATURES to
-# avoid memorizing individual boosters and overstating generalization.
+# BoosterSerial is retained for traceability, but excluded from FEATURES.
 FEATURES = ["FlightNumber", "Reused", "FlightProven", "LandingLocation", "LandingType"]
 TARGET = "LandingSuccess"
 NUMERIC_FEATURES = ["FlightNumber"]
@@ -18,11 +17,11 @@ BOOLEAN_FEATURES = ["Reused", "FlightProven"]
 
 
 def clean_launch_data(df: pd.DataFrame, save: bool = True) -> pd.DataFrame:
-    """Clean recovery records; optionally persist the result.
+    """Clean records without dropping rows for missing predictor or ID fields.
 
-    Missing predictor values are retained for pipeline imputation. Only records
-    without a valid binary target are removed. Tests should pass save=False so
-    synthetic fixtures never overwrite the user's processed dataset.
+    Duplicate removal is applied only to non-null LandingID values. Pandas
+    treats all null IDs as duplicates under drop_duplicates, which previously
+    collapsed many otherwise valid records into a single row.
     """
     clean = df.copy()
     clean[TARGET] = pd.to_numeric(clean[TARGET], errors="coerce")
@@ -35,7 +34,10 @@ def clean_launch_data(df: pd.DataFrame, save: bool = True) -> pd.DataFrame:
         clean[col] = clean[col].map({True: 1, False: 0, 1: 1, 0: 0})
 
     if "LandingID" in clean.columns:
-        clean = clean.drop_duplicates(subset=["LandingID"])
+        has_id = clean["LandingID"].notna()
+        identified = clean.loc[has_id].drop_duplicates(subset=["LandingID"], keep="first")
+        unidentified = clean.loc[~has_id]
+        clean = pd.concat([identified, unidentified], ignore_index=True)
 
     clean = clean.reset_index(drop=True)
     if save:
