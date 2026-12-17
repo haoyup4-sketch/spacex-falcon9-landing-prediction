@@ -85,9 +85,17 @@ class PipelineTests(unittest.TestCase):
 
     def test_cleaning_preserves_binary_target_and_model_features(self):
         raw = build_landing_dataframe(self.sample_api_payload())
-        clean = clean_launch_data(raw)
+        clean = clean_launch_data(raw, save=False)
         self.assertTrue(set(clean[TARGET].unique()).issubset({0, 1}))
         self.assertTrue(set(FEATURES).issubset(clean.columns))
+        self.assertEqual(len(clean), 2)
+
+    def test_missing_predictor_is_retained_for_pipeline_imputation(self):
+        raw = build_landing_dataframe(self.sample_api_payload())
+        raw.loc[0, "FlightNumber"] = None
+        clean = clean_launch_data(raw, save=False)
+        self.assertEqual(len(clean), 2)
+        self.assertEqual(clean["FlightNumber"].isna().sum(), 1)
 
 
 if __name__ == "__main__":
