@@ -85,6 +85,16 @@ All preprocessing is fitted inside a scikit-learn pipeline to reduce data leakag
 
 Test accuracy is calculated at runtime and saved in `results/model_metrics.csv`. **No accuracy figure is hard-coded in this README.** Results may vary with the live API data and package versions.
 
+## Tests
+
+Run the lightweight unit tests with the standard library:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests validate API-response transformation, exclusion of unknown/non-Falcon-9 records, and basic preprocessing behavior. They do not require a live API request.
+
 ## Generated outputs
 
 - `results/landing_outcomes.png`
