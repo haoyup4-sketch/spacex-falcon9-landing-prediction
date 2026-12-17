@@ -9,7 +9,7 @@ This is an independent educational project inspired by the workflow of the IBM A
 ## Workflow
 
 1. **Data collection:** retrieve Falcon 9 first-stage landing/recovery records from The Space Devs' Launch Library 2 API.
-2. **Data wrangling:** retain documented recovery attempts with a known binary outcome; exclude records with no attempt or unknown outcome.
+2. **Data wrangling:** remove exact duplicate landing records by `LandingID`; retain documented recovery attempts with a known binary outcome and exclude records with no attempt or unknown outcome.
 3. **EDA:** examine recovery outcomes by landing type and booster flight number.
 4. **SQL:** load the prepared data into SQLite and compare observed recovery rates by landing type.
 5. **Machine learning:** compare Logistic Regression, SVM, Decision Tree, and KNN classifiers against a majority-class baseline.
@@ -84,7 +84,11 @@ The data collector filters Falcon 9 launcher configurations (Falcon 9 v1.0, v1.1
 
 Features include booster flight number, whether the booster had flown before, whether it was flight-proven, planned landing location, and landing type. Booster serial is retained for traceability but excluded from model inputs to reduce the risk of memorizing individual boosters. The target itself and post-outcome aggregate statistics are not used as predictors.
 
-Rows with missing predictor values are retained; missing numeric and categorical values are imputed within the training pipeline. Only records without a valid binary target are excluded. Duplicate removal applies only to non-null landing IDs; records with missing IDs are retained rather than being incorrectly collapsed together.
+Rows with missing predictor values are retained; missing numeric and categorical values are imputed within the training pipeline. Only records without a valid binary target are excluded. Duplicate removal is performed by `LandingID` only when the complete source JSON records are identical. If the same ID has conflicting source records, collection stops with an error rather than silently choosing one. Records with missing IDs are retained because they cannot be safely matched.
+
+### Dataset audit (cached source snapshot)
+
+The cached Launch Library 2 snapshot used during project validation contained 673 raw records and 533 unique non-null landing IDs. The full-JSON audit found 136 repeated IDs (140 extra records) and no conflicting versions. After filtering to documented Falcon 9 recovery attempts with known outcomes, 616 rows remained before deduplication; these represented 494 unique landing IDs (122 repeated rows removed). Therefore, the validated modeling dataset contains 494 unique recovery attempts, not 616 independent observations. These counts describe the cached snapshot and may change when the source API is refreshed.
 
 ## Model evaluation
 
