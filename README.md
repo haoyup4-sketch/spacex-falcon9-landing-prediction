@@ -84,7 +84,7 @@ The data collector filters Falcon 9 launcher configurations (Falcon 9 v1.0, v1.1
 
 Features include booster flight number, whether the booster had flown before, whether it was flight-proven, planned landing location, and landing type. Booster serial is retained for traceability but excluded from model inputs to reduce the risk of memorizing individual boosters. The target itself and post-outcome aggregate statistics are not used as predictors.
 
-Rows with missing predictor values are retained; missing numeric and categorical values are imputed within the training pipeline. Only records without a valid binary target are excluded. This avoids discarding otherwise usable recovery attempts because a predictor field is absent.
+Rows with missing predictor values are retained; missing numeric and categorical values are imputed within the training pipeline. Only records without a valid binary target are excluded. Duplicate removal applies only to non-null landing IDs; records with missing IDs are retained rather than being incorrectly collapsed together.
 
 ## Model evaluation
 
@@ -102,7 +102,7 @@ Run the unit tests:
 python -m unittest discover -s tests -v
 ```
 
-The tests validate Falcon 9 configuration filtering, exclusion of no-attempt/unknown outcomes, binary target preparation, preservation of rows with missing predictors, and isolation of synthetic test data from the saved project dataset. They do not require a live API request.
+The tests validate Falcon 9 configuration filtering, exclusion of no-attempt/unknown outcomes, binary target preparation, preservation of rows with missing predictors and missing landing IDs, and isolation of synthetic test data from the saved project dataset. They do not require a live API request.
 
 ## Generated outputs
 
