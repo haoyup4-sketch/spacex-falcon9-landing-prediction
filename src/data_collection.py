@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from urllib.parse import urlparse
 
 import pandas as pd
 import requests
@@ -21,6 +20,7 @@ HEADERS = {"User-Agent": "Falcon9-Landing-Analysis/1.0 (educational research pro
 # Launch Library 2 launcher configuration IDs:
 # 14 = Falcon 9 v1.1, 164 = Falcon 9 Block 5, 169 = Falcon 9 v1.0.
 FALCON_9_CONFIG_IDS = {14, 164, 169}
+RAW_DATA_PATH = RAW_DIR / "falcon9_landings_api.json"
 
 
 def get_json(url: str, params: dict | None = None) -> dict:
@@ -84,10 +84,24 @@ def fetch_api_data() -> dict:
     if not landings:
         raise ValueError("Launch Library 2 returned no landing records for the Falcon 9 configurations.")
 
-    output = RAW_DIR / "falcon9_landings_api.json"
-    with output.open("w", encoding="utf-8") as file:
+    with RAW_DATA_PATH.open("w", encoding="utf-8") as file:
         json.dump(landings, file, ensure_ascii=False, indent=2)
-    print(f"Saved {len(landings)} raw landing records to {output}")
+    print(f"Saved {len(landings)} raw landing records to {RAW_DATA_PATH}")
+    return {"landings": landings}
+
+
+def load_cached_api_data() -> dict:
+    """Load a previously downloaded API payload without making network requests."""
+    if not RAW_DATA_PATH.exists():
+        raise FileNotFoundError(
+            f"Cached raw data not found at {RAW_DATA_PATH}. Run without "
+            "--use-cached-raw once to download the source records."
+        )
+    with RAW_DATA_PATH.open("r", encoding="utf-8") as file:
+        landings = json.load(file)
+    if not isinstance(landings, list) or not landings:
+        raise ValueError(f"Cached raw data at {RAW_DATA_PATH} is empty or invalid.")
+    print(f"Loaded {len(landings)} cached raw landing records from {RAW_DATA_PATH}")
     return {"landings": landings}
 
 
