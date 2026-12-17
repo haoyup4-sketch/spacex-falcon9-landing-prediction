@@ -8,12 +8,14 @@ PROCESSED_DIR = ROOT / "data" / "processed"
 PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 DATA_PATH = PROCESSED_DIR / "falcon9_landings.csv"
 
-# BoosterSerial is retained for traceability, but excluded from FEATURES.
-FEATURES = ["FlightNumber", "Reused", "FlightProven", "LandingLocation", "LandingType"]
+# BoosterSerial and FlightProven are retained for audit/traceability only.
+# FlightProven is a launcher-level status in the API and may reflect later
+# booster history rather than the state known at the specific recovery attempt.
+FEATURES = ["FlightNumber", "Reused", "LandingLocation", "LandingType"]
 TARGET = "LandingSuccess"
 NUMERIC_FEATURES = ["FlightNumber"]
 CATEGORICAL_FEATURES = ["LandingLocation", "LandingType"]
-BOOLEAN_FEATURES = ["Reused", "FlightProven"]
+BOOLEAN_FEATURES = ["Reused"]
 
 
 def clean_launch_data(df: pd.DataFrame, save: bool = True) -> pd.DataFrame:
@@ -21,7 +23,7 @@ def clean_launch_data(df: pd.DataFrame, save: bool = True) -> pd.DataFrame:
 
     Duplicate removal is applied only to non-null LandingID values. Pandas
     treats all null IDs as duplicates under drop_duplicates, which previously
-    collapsed many otherwise valid records into a single row.
+    collapsed otherwise valid records into a single row.
     """
     clean = df.copy()
     clean[TARGET] = pd.to_numeric(clean[TARGET], errors="coerce")
