@@ -83,6 +83,20 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(df["LandingSuccess"].tolist(), [1, 0])
         self.assertEqual(df.iloc[0]["BoosterSerial"], "B1051")
 
+    def test_builder_removes_exact_duplicate_landing_ids(self):
+        payload = self.sample_api_payload()
+        payload["landings"].append(dict(payload["landings"][0]))
+        df = build_landing_dataframe(payload)
+        self.assertEqual(len(df), 2)
+        self.assertEqual(df["LandingID"].nunique(), 2)
+
+    def test_builder_rejects_conflicting_records_with_same_landing_id(self):
+        payload = self.sample_api_payload()
+        conflicting = dict(payload["landings"][0])
+        conflicting["success"] = False
+        payload["landings"].append(conflicting)
+        with self.assertRaisesRegex(ValueError, "Conflicting.*LandingID 101"):
+            build_landing_dataframe(payload)
     def test_cleaning_preserves_binary_target_and_model_features(self):
         raw = build_landing_dataframe(self.sample_api_payload())
         clean = clean_launch_data(raw, save=False)
