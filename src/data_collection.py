@@ -23,6 +23,35 @@ FALCON_9_CONFIG_IDS = {14, 164, 169}
 RAW_DATA_PATH = RAW_DIR / "falcon9_landings_api.json"
 
 
+def deduplicate_landing_records(landings: list[dict]) -> tuple[list[dict], int]:
+    """Remove exact duplicate records by ID and reject conflicting versions.
+
+    Records without an ID are retained because they cannot be safely matched.
+    Repeated IDs are removed only when their complete JSON content is identical.
+    """
+    unique = []
+    seen = {}
+    duplicates_removed = 0
+    for landing in landings:
+        landing_id = landing.get("id")
+        if landing_id is None:
+            unique.append(landing)
+            continue
+        fingerprint = json.dumps(landing, sort_keys=True, ensure_ascii=False, default=str)
+        if landing_id in seen:
+            if seen[landing_id] != fingerprint:
+                raise ValueError(
+                    f"Conflicting Launch Library 2 records share LandingID {landing_id}; "
+                    "refusing to discard either record."
+                )
+            duplicates_removed += 1
+            continue
+        seen[landing_id] = fingerprint
+        unique.append(landing)
+    return unique, duplicates_removed
+
+
+
 def get_json(url: str, params: dict | None = None) -> dict:
     """GET JSON with bounded retries for transient server errors and rate limits."""
     for attempt in range(4):
@@ -84,6 +113,10 @@ def fetch_api_data() -> dict:
     if not landings:
         raise ValueError("Launch Library 2 returned no landing records for the Falcon 9 configurations.")
 
+    landings, duplicates_removed = deduplicate_landing_records(landings)
+    if duplicates_removed:
+        print(f"Removed {duplicates_removed} exact duplicate landing records by LandingID.")
+
     with RAW_DATA_PATH.open("w", encoding="utf-8") as file:
         json.dump(landings, file, ensure_ascii=False, indent=2)
     print(f"Saved {len(landings)} raw landing records to {RAW_DATA_PATH}")
@@ -106,9 +139,13 @@ def load_cached_api_data() -> dict:
 
 
 def build_landing_dataframe(data: dict) -> pd.DataFrame:
-    """Create one row per documented Falcon 9 recovery attempt with a known outcome."""
+    """Create one row per unique documented Falcon 9 recovery attempt with a known outcome."""
+    landings, duplicates_removed = deduplicate_landing_records(data.get("landings", []))
+    if duplicates_removed:
+        print(f"Removed {duplicates_removed} exact duplicate landing records by LandingID.")
+
     rows = []
-    for landing in data.get("landings", []):
+    for landing in landings:
         firststage = landing.get("firststage") or {}
         launcher = firststage.get("launcher") or {}
         config = launcher.get("launcher_config") or {}
