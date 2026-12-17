@@ -82,7 +82,7 @@ The data collector filters Falcon 9 launcher configurations (Falcon 9 v1.0, v1.1
 
 **Scope clarification:** this dataset models the outcome of a documented recovery attempt. It does not classify every Falcon 9 launch as a recovery success/failure, because launches with no attempted recovery and unknown outcomes are excluded.
 
-Features include booster flight number, whether the booster had flown before, whether it was flight-proven, planned landing location, and landing type. Booster serial is retained for traceability but excluded from model inputs to reduce the risk of memorizing individual boosters. The target itself and post-outcome aggregate statistics are not used as predictors.
+Model predictors are booster flight number, whether the booster had flown before, planned landing location, and landing type. `BoosterSerial` and `FlightProven` are retained for traceability but excluded from model inputs. `FlightProven` is a launcher-level status and the source record does not establish that it represents the state at the historical recovery event; using it could introduce future-information leakage. Booster serial is excluded to reduce the risk of memorizing individual vehicles. The target itself and post-outcome aggregate statistics are not used as predictors.
 
 Rows with missing predictor values are retained; missing numeric and categorical values are imputed within the training pipeline. Only records without a valid binary target are excluded. Duplicate removal is performed by `LandingID` only when the complete source JSON records are identical. If the same ID has conflicting source records, collection stops with an error rather than silently choosing one. Records with missing IDs are retained because they cannot be safely matched.
 
@@ -94,7 +94,11 @@ The cached Launch Library 2 snapshot used during project validation contained 67
 
 Preprocessing is fitted inside scikit-learn pipelines to reduce data leakage. A stratified 80/20 train/test split is used with a fixed random seed. The project compares four machine-learning classifiers with a `DummyClassifier` majority-class baseline.
 
-Accuracy alone can be misleading when successful recoveries greatly outnumber unsuccessful attempts. Therefore, model comparison also reports balanced accuracy, specificity, macro-F1, and a confusion matrix. The best machine-learning model is selected by macro-F1, then balanced accuracy, then positive-class F1 and accuracy; the baseline is a benchmark and is never selected as the deployable model.
+Accuracy alone can be misleading when successful recoveries greatly outnumber unsuccessful attempts. Therefore, model comparison also reports balanced accuracy, specificity, macro-F1, and a confusion matrix. The best machine-learning model is selected by macro-F1, then balanced accuracy, then positive-class F1 and accuracy; the baseline is a benchmark and is never selected as the best machine-learning model.
+
+**Why there is no chronological holdout:** the landing records inspected for this snapshot do not contain the date of the specific recovery event. The launcher-level `last_launch_date` is not a valid substitute because it may refer to a later flight. The available `launcher_flight_number` is booster-specific, not a global launch sequence. A chronological evaluation is therefore omitted rather than constructed from an unreliable proxy. The current random holdout measures interpolation within the observed dataset, not performance on future launches.
+
+With only 11 unsuccessful cases, minority-class metrics are highly sensitive to a small number of predictions. Treat the models as exploratory comparisons, not operationally reliable predictors.
 
 All metrics are calculated at runtime and saved in `results/model_metrics.csv`. **No accuracy figure is hard-coded in this README.** Results may vary as the source dataset is updated.
 
@@ -106,7 +110,7 @@ Run the unit tests:
 python -m unittest discover -s tests -v
 ```
 
-The tests validate Falcon 9 configuration filtering, exclusion of no-attempt/unknown outcomes, binary target preparation, preservation of rows with missing predictors and missing landing IDs, and isolation of synthetic test data from the saved project dataset. They do not require a live API request.
+The tests validate Falcon 9 configuration filtering, exclusion of no-attempt/unknown outcomes, binary target preparation, preservation of rows with missing predictors and missing landing IDs, duplicate handling, and leakage-conscious model feature definitions. They do not require a live API request.
 
 ## Generated outputs
 
