@@ -1,28 +1,27 @@
-# SpaceX Falcon 9 First-Stage Landing Prediction
+# SpaceX Falcon 9 First-Stage Recovery Prediction
 
-An end-to-end data science project investigating whether historical Falcon 9 mission characteristics can help predict first-stage landing success.
+An end-to-end data science project exploring whether booster and planned recovery characteristics help predict the outcome of a Falcon 9 first-stage recovery attempt.
 
-**Research question:** Can information available about a Falcon 9 mission help predict whether its first stage will land successfully?
+**Research question:** Among documented Falcon 9 first-stage recovery attempts, can pre-recovery characteristics help predict whether the booster recovery succeeds?
 
-This is an independent educational analysis, not affiliated with SpaceX or IBM. It follows the broad workflow of the IBM Applied Data Science Capstone while keeping the pipeline reproducible.
+This is an independent educational project inspired by the workflow of the IBM Applied Data Science Capstone. It is not affiliated with SpaceX, IBM, or The Space Devs.
 
 ## Workflow
 
-1. **Data collection:** retrieve historical launches, rocket, payload, and launch-site records from the public SpaceX API.
-2. **Web scraping:** optionally collect a supplementary Falcon 9 launch-history table from Wikipedia. It is stored separately and is not silently mixed into the modeling data.
-3. **Data wrangling:** filter Falcon 9 missions, derive a first-stage landing label, aggregate payload mass, and prepare features.
-4. **EDA:** examine outcomes by launch site, orbit, payload mass, and booster flight number.
-5. **SQL:** load the prepared data into SQLite and run aggregation queries.
-6. **Geospatial analysis:** create an interactive Folium map of launch sites and observed outcomes.
-7. **Machine learning:** compare Logistic Regression, SVM, Decision Tree, and KNN classifiers.
+1. **Data collection:** retrieve Falcon 9 first-stage landing/recovery records from The Space Devs' Launch Library 2 API.
+2. **Data wrangling:** retain documented recovery attempts with a known binary outcome; exclude records with no attempt or unknown outcome.
+3. **EDA:** examine recovery outcomes by landing type and booster flight number.
+4. **SQL:** load the prepared data into SQLite and compare observed recovery rates by landing type.
+5. **Machine learning:** compare Logistic Regression, SVM, Decision Tree, and KNN classifiers.
+6. **Evaluation:** report accuracy, precision, recall, F1-score, and confusion matrices on a stratified holdout set.
 
 ## Repository structure
 
 ```text
 spacex-falcon9-landing-prediction/
-├── data/raw/                 # Downloaded API JSON and optional scrape
+├── data/raw/                 # Downloaded Launch Library 2 JSON
 ├── data/processed/           # Model-ready dataset
-├── results/                  # Generated charts, metrics, map, predictions
+├── results/                  # Generated charts, metrics, predictions, model
 ├── notebooks/                # Space for exploratory notebooks
 ├── src/
 │   ├── data_collection.py
@@ -30,6 +29,7 @@ spacex-falcon9-landing-prediction/
 │   ├── analysis.py
 │   ├── modeling.py
 │   └── main.py
+├── tests/
 ├── requirements.txt
 └── README.md
 ```
@@ -43,14 +43,14 @@ git clone https://github.com/haoyup4-sketch/spacex-falcon9-landing-prediction.gi
 cd spacex-falcon9-landing-prediction
 python -m venv .venv
 source .venv/bin/activate        # macOS / Linux
-# .venv\Scripts\activate       # Windows
+# .venv\\Scripts\\activate       # Windows
 pip install -r requirements.txt
 python -m src.main
 ```
 
-The complete workflow downloads data, prepares the dataset, performs EDA and SQL analysis, creates a map, and evaluates the classifiers. An internet connection is required for fresh collection.
+The pipeline downloads paginated landing records from Launch Library 2, prepares the dataset, performs EDA and SQL analysis, and evaluates four classifiers. An internet connection is required for fresh collection.
 
-After the first successful run, the processed CSV is saved to `data/processed/falcon9_landings.csv`. Reuse it without downloading again:
+After the first successful run, the processed CSV is saved to `data/processed/falcon9_landings.csv`. Reuse it without another API request:
 
 ```bash
 python -m src.main --skip-collection
@@ -62,47 +62,45 @@ Optional supplementary web scraping:
 python -m src.data_collection --scrape
 ```
 
-Wikipedia may change its page structure or restrict automated requests. Scraping failure does not stop the primary API workflow.
+The Wikipedia scrape is saved separately and is not silently mixed into the supervised dataset.
 
-## Data and target definition
+## Data source and target definition
 
-Primary source: [SpaceX API](https://github.com/r-spacex/SpaceX-API). The pipeline retrieves launch records and supporting rocket, payload, and launch-site metadata.
+Primary source: [The Space Devs — Launch Library 2](https://thespacedevs.com/llapi), using the [landing records endpoint](https://ll.thespacedevs.com/2.2.0/landings/?format=api).
 
-The binary target, `LandingSuccess`, comes from the first recorded core's `landing_success` field:
+The data collector filters Falcon 9 launcher configurations (Falcon 9 v1.0, v1.1, and Block 5) and uses the landing record's `attempt` and `success` fields.
 
-- `1` — the first-stage core is recorded as having landed successfully.
-- `0` — the first-stage core is recorded as not having landed successfully.
+- `LandingSuccess = 1`: the documented first-stage recovery attempt is recorded as successful.
+- `LandingSuccess = 0`: the documented recovery attempt is recorded as unsuccessful.
+- Records with no recovery attempt or an unknown outcome are excluded.
 
-Records with unknown landing outcomes are excluded from supervised training rather than being mislabeled as failures.
+**Scope clarification:** this dataset models the outcome of a documented recovery attempt. It does not classify every Falcon 9 launch as a recovery success/failure, because launches with no attempted recovery and unknown outcomes are excluded.
 
-Features include flight number, payload mass, orbit, launch site, booster flight number, grid fins, reuse indicators, landing legs, and launch year/month. Missing values are imputed inside the modeling pipeline.
-
-**Limitations:** these are observational historical records; predictive associations do not establish causation. A random train/test split does not guarantee performance on future missions. A chronological holdout is a valuable next step.
+Features include booster flight number, whether the booster had flown before, whether it was flight-proven, booster serial, planned landing location, and landing type. The target itself and post-outcome aggregate statistics are not used as predictors.
 
 ## Model evaluation
 
-All preprocessing is fitted inside a scikit-learn pipeline to reduce data leakage. A stratified 80/20 train/test split is used. The project reports accuracy, precision, recall, F1-score, and confusion matrices.
+Preprocessing is fitted inside scikit-learn pipelines to reduce data leakage. A stratified 80/20 train/test split is used with a fixed random seed. The project reports accuracy, precision, recall, F1-score, and confusion matrices.
 
-Test accuracy is calculated at runtime and saved in `results/model_metrics.csv`. **No accuracy figure is hard-coded in this README.** Results may vary with the live API data and package versions.
+Test accuracy is calculated at runtime and saved in `results/model_metrics.csv`. **No accuracy figure is hard-coded in this README.** Results may vary as the source dataset is updated.
 
 ## Tests
 
-Run the lightweight unit tests with the standard library:
+Run the unit tests:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-The tests validate API-response transformation, exclusion of unknown/non-Falcon-9 records, and basic preprocessing behavior. They do not require a live API request.
+The tests validate filtering of Falcon 9 configuration records, exclusion of no-attempt/unknown outcomes, and preprocessing behavior. They do not require a live API request.
 
 ## Generated outputs
 
 - `results/landing_outcomes.png`
-- `results/landing_rate_by_site.png`
-- `results/payload_mass_distribution.png`
+- `results/success_rate_by_landing_type.png`
+- `results/booster_flight_number_distribution.png`
 - `results/model_comparison.png`
 - `results/confusion_matrix_*.png`
-- `results/launch_sites_map.html`
 - `results/model_metrics.csv`
 - `results/test_predictions.csv`
 - `results/best_model.joblib`
@@ -112,11 +110,12 @@ Generated data and model artifacts are excluded from Git by default; reproduce t
 
 ## Technologies
 
-Python · Requests · BeautifulSoup · Pandas · NumPy · SQLite · Matplotlib · Seaborn · Folium · Scikit-learn · Joblib
+Python · Requests · BeautifulSoup · Pandas · NumPy · SQLite · Matplotlib · Seaborn · Scikit-learn · Joblib
 
 ## References
 
-- [SpaceX API](https://github.com/r-spacex/SpaceX-API)
+- [The Space Devs — Launch Library 2](https://thespacedevs.com/llapi)
+- [Launch Library 2 landing API documentation](https://ll.thespacedevs.com/2.2.0/landings/?format=api)
 - [IBM Applied Data Science Capstone](https://www.coursera.org/learn/applied-data-science-capstone)
 - [scikit-learn documentation](https://scikit-learn.org/stable/)
 
